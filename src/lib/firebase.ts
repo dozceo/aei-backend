@@ -4,6 +4,7 @@
  */
 
 import * as admin from 'firebase-admin';
+import { getFirestore } from 'firebase-admin/firestore';
 
 function parseServiceAccountFromEnv(): admin.ServiceAccount | null {
   const raw = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
@@ -34,7 +35,9 @@ if (!admin.apps.length) {
 }
 
 export const firebaseAdmin = admin;
-export const db = admin.firestore();
+
+const firestoreDatabaseId = process.env.FIRESTORE_DATABASE_ID?.trim() || 'zero2dev';
+export const db = getFirestore(admin.app(), firestoreDatabaseId);
 export const auth = admin.auth();
 
 export default admin;

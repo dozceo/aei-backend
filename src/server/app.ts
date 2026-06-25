@@ -23,6 +23,11 @@ import interventionsRouter from './routes/interventions';
 import trackingRouter from './routes/tracking';
 import billingRouter from './routes/billing';
 import firestoreRouter from '../routes/firestore.routes';
+import mlProxyRouter from './routes/ml-proxy';
+import schoolAuthRouter from './routes/school-auth';
+import aiGatewayRouter from './routes/ai-gateway';
+import cohortRouter from './routes/cohort';
+import academicRouter from './routes/academic';
 
 function getAllowedOrigins(): string[] {
   const configuredOrigins = process.env.CORS_ORIGIN;
@@ -97,10 +102,15 @@ export function createApp(): Express {
 
   // Mount API routes - these include their own auth middleware
   app.use('/api/auth', authRouter);
-  app.use('/api', billingRouter);
-  app.use('/api', notificationsRouter);
-  app.use('/api', interventionsRouter);
-  app.use('/api', trackingRouter);
+  app.use('/api/billing', billingRouter);
+  app.use('/api/notifications', notificationsRouter);
+  app.use('/api/interventions', interventionsRouter);
+  app.use('/api/tracking', trackingRouter);
+  app.use('/api/ml', mlProxyRouter);
+  app.use('/api/school', schoolAuthRouter);
+  app.use('/api/ai', aiGatewayRouter);
+  app.use('/api/cohort', cohortRouter);
+  app.use('/api/academic', academicRouter);
   app.use('/api', firestoreRouter);
 
   // ═══════════════════════════════════════════════════════════════

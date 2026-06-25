@@ -5,8 +5,12 @@
 
 import express, { Request, Response, Router } from "express";
 import firestoreService from "../services/firestore.service";
+import { verifyAuth, verifyAdmin } from "../server/middleware/auth";
 
 const router: Router = express.Router();
+
+router.use(verifyAuth);
+router.use(verifyAdmin);
 
 /**
  * GET /firestore/:collection/:docId

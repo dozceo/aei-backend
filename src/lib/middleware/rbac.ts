@@ -1,13 +1,9 @@
 ﻿import { Request, Response, NextFunction } from 'express';
-import * as admin from 'firebase-admin';
 import NodeCache from 'node-cache';
 import type { UserContext } from '../../types/auth-context';
+import { db, auth } from '../firebase';
 
-// TODO: Initialize the Firebase Admin SDK in your main application entry point (e.g., index.ts or server.ts)
-// admin.initializeApp({
-//   credential: admin.credential.cert(serviceAccount),
-//   databaseURL: 'https://<your-project-id>.firebaseio.com'
-// });
+// TODO removed — Firebase Admin initialized in src/lib/firebase.ts
 
 // --- Custom Error Classes ---
 
@@ -72,9 +68,6 @@ export async function buildUserContext(userId: string): Promise<UserContext> {
     return cachedUser;
   }
 
-  const db = admin.firestore();
-  const auth = admin.auth();
-
   const [userRecord, userDoc] = await Promise.all([
     auth.getUser(userId),
     db.collection('users').doc(userId).get(),
@@ -113,7 +106,7 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
     }
 
     const idToken = authHeader.split('Bearer ')[1];
-    const decodedToken = await admin.auth().verifyIdToken(idToken);
+    const decodedToken = await auth.verifyIdToken(idToken);
 
     req.user = await buildUserContext(decodedToken.uid);
     next();
@@ -248,7 +241,6 @@ export function requireParentOf(studentIdParamName: string): (req: Request, res:
         throw new AuthorizationError('Student ID parameter is missing from the request.');
       }
 
-      const db = admin.firestore();
       const parentDoc = await db.collection('users').doc(req.user.userId).get();
 
       if (!parentDoc.exists) {

@@ -1,23 +1,36 @@
-# Settings for Backend (on Cloud Run).
-# See https://firebase.google.com/docs/app-hosting/configure#cloud-run
+# Firebase App Hosting — Express API (aei-backend)
 runConfig:
   minInstances: 0
-  # maxInstances: 100
-  # concurrency: 80
-  # cpu: 1
-  # memoryMiB: 512
+  maxInstances: 3
+  cpu: 1
+  memoryMiB: 512
 
-# Environment variables and secrets.
-# env:
-  # Configure environment variables.
-  # See https://firebase.google.com/docs/app-hosting/configure#user-defined-environment
-  # - variable: MESSAGE
-  #   value: Hello world!
-  #   availability:
-  #     - BUILD
-  #     - RUNTIME
-
-  # Grant access to secrets in Cloud Secret Manager.
-  # See https://firebase.google.com/docs/app-hosting/configure#secret-parameters
-  # - variable: MY_SECRET
-  #   secret: mySecretRef
+env:
+  - variable: NODE_ENV
+    value: "production"
+    availability:
+      - BUILD
+      - RUNTIME
+  - variable: FIREBASE_PROJECT_ID
+    value: "sankalp-prerollout"
+    availability:
+      - BUILD
+      - RUNTIME
+  - variable: FIRESTORE_DATABASE_ID
+    value: "zero2dev"
+    availability:
+      - BUILD
+      - RUNTIME
+  - variable: ML_SERVICE_URL
+    value: "https://ml-training-production-a139.up.railway.app"
+    availability:
+      - BUILD
+      - RUNTIME
+  - variable: CORS_ORIGIN
+    value: "https://aeisankalp--sankalp-prerollout.asia-southeast1.hosted.app,http://localhost:3000"
+    availability:
+      - RUNTIME
+  - variable: API_VERSION
+    value: "2.0.0"
+    availability:
+      - RUNTIME

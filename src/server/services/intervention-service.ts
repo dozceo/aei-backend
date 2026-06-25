@@ -245,15 +245,45 @@ export class InterventionService {
     triggerType: TriggerType, 
     context?: Record<string, any>
   ): Promise<void> {
-    await this.db.collection('notifications').add({
-      studentId,
-      alertId,
-      type: 'PARENT_INTERVENTION_ALERT',
-      triggerType,
-      context: context || {},
-      status: 'QUEUED',
-      createdAt: FieldValue.serverTimestamp()
-    });
+    const parentIds = await this.resolveParentIds(studentId);
+
+    for (const parentId of parentIds) {
+      await this.db.collection('notifications').add({
+        parentId,
+        studentId,
+        alertId,
+        type: 'PARENT_INTERVENTION_ALERT',
+        triggerType,
+        context: context || {},
+        status: 'QUEUED',
+        read: false,
+        createdAt: FieldValue.serverTimestamp()
+      });
+    }
+  }
+
+  private async resolveParentIds(studentId: string): Promise<string[]> {
+    const participant = await this.db.collection('participants').doc(studentId).get();
+    if (!participant.exists) {
+      return [studentId];
+    }
+
+    const data = participant.data() as {
+      parentId?: string;
+      parentIds?: string[];
+      parentEmails?: string[];
+    };
+
+    const explicit = [
+      ...(data.parentId ? [data.parentId] : []),
+      ...(Array.isArray(data.parentIds) ? data.parentIds : []),
+    ].filter((id): id is string => typeof id === 'string' && id.length > 0);
+
+    if (explicit.length > 0) {
+      return Array.from(new Set(explicit));
+    }
+
+    return [studentId];
   }
 
   /**

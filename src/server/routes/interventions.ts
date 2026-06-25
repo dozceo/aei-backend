@@ -1,6 +1,6 @@
 ﻿import { Router, Request, Response, NextFunction } from 'express';
 import { Validator } from 'jsonschema';
-import { verifyAuth } from '../middleware/auth';
+import { verifyAuth, requireRole } from '../middleware/auth';
 import * as InterventionService from '../services/intervention-service';
 import { logger } from '../utils/logger';
 import type { UserContext } from '../../types/auth-context';
@@ -140,13 +140,8 @@ router.get('/analytics', async (req: Request, res: Response, next: NextFunction)
  * 5. POST /api/interventions/trigger
  * Manually trigger intervention detection (Admin/Testing only)
  */
-router.post('/trigger', async (req: Request, res: Response, next: NextFunction) => {
+router.post('/trigger', requireRole('ADMIN', 'admin', 'TEACHER', 'teacher', 'school-admin'), async (req: Request, res: Response, next: NextFunction) => {
   try {
-    if (req.user!.role !== 'admin') {
-      logger.warn(`Unauthorized trigger attempt by user ${req.user!.uid}`);
-      return res.status(403).json({ error: 'Forbidden: Admin access required' });
-    }
-
     const validation = v.validate(req.body, triggerDetectionSchema);
     if (!validation.valid) {
       return res.status(400).json({ error: validation.errors.map(e => e.stack) });
