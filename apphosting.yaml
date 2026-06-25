@@ -9,7 +9,6 @@ env:
   - variable: NODE_ENV
     value: "production"
     availability:
-      - BUILD
       - RUNTIME
   - variable: FIREBASE_PROJECT_ID
     value: "sankalp-prerollout"
@@ -22,7 +21,7 @@ env:
       - BUILD
       - RUNTIME
   - variable: ML_SERVICE_URL
-    value: "https://ml-training-production-a139.up.railway.app"
+    value: "https://web-production-19e90.up.railway.app"
     availability:
       - BUILD
       - RUNTIME
