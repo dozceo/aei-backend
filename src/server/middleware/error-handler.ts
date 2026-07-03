@@ -1,78 +1,69 @@
-/**
- * Global Error Handler Middleware
- * src/server/middleware/error-handler.ts
- * 
- * Catches and formats all errors from route handlers
- */
+import type { NextFunction, Request, Response } from 'express';
 
-import { Request, Response, NextFunction } from 'express';
-import { logger } from '../utils/logger';
+export type ErrorCode =
+  | 'unauthenticated'
+  | 'permission-denied'
+  | 'resource-exhausted'
+  | 'invalid-argument'
+  | 'not-found'
+  | 'conflict'
+  | 'already-exists'
+  | 'failed-precondition'
+  | 'unavailable'
+  | 'internal';
 
-/**
- * Custom error class for API errors
- */
-export class ApiError extends Error {
+export class AppError extends Error {
   constructor(
-    public statusCode: number,
+    public code: ErrorCode,
     message: string,
-    public code?: string,
-    public details?: any
+    public status = 400,
+    public details?: unknown,
   ) {
     super(message);
-    this.name = 'ApiError';
+    this.name = 'AppError';
   }
 }
 
-/**
- * Global error handler middleware
- * Formats errors and sends JSON responses
- */
-export function errorHandler(
-  error: Error | ApiError,
-  req: Request,
+export function sendError(
   res: Response,
-  _next: NextFunction
-): void {
-  // Log error
-  logger.error(`Error handling ${req.method} ${req.path}:`, error);
-
-  // Handle ApiError instances
-  if (error instanceof ApiError) {
-    res.status(error.statusCode).json({
-      error: error.name,
-      message: error.message,
-      code: error.code,
-      ...(error.details && { details: error.details }),
-      path: req.path,
-      timestamp: new Date().toISOString(),
-    });
-    return;
-  }
-
-  // Handle JSON parsing errors
-  if (error instanceof SyntaxError && 'body' in error) {
-    res.status(400).json({
-      error: 'Bad Request',
-      message: 'Invalid JSON in request body',
-      path: req.path,
-      timestamp: new Date().toISOString(),
-    });
-    return;
-  }
-
-  // Default 500 error
-  res.status(500).json({
-    error: 'Internal Server Error',
-    message: process.env.NODE_ENV === 'development' ? error.message : 'An unexpected error occurred',
-    path: req.path,
-    timestamp: new Date().toISOString(),
+  status: number,
+  code: ErrorCode,
+  message: string,
+  requestId?: string,
+) {
+  res.status(status).json({
+    error: true,
+    code,
+    message,
+    ...(requestId ? { requestId } : {}),
   });
 }
 
-/**
- * Async route wrapper to catch Promise rejections
- */
-export function asyncHandler(fn: Function) {
+export function errorHandler(err: unknown, req: Request, res: Response, _next: NextFunction) {
+  const requestId = req.requestId;
+
+  if (err instanceof AppError) {
+    sendError(res, err.status, err.code, err.message, requestId);
+    return;
+  }
+
+  const firebaseCode = (err as { code?: string })?.code;
+  if (firebaseCode === 'auth/id-token-expired') {
+    sendError(res, 401, 'unauthenticated', 'Session expired. Sign in again.', requestId);
+    return;
+  }
+  if (firebaseCode === 'auth/argument-error' || firebaseCode === 'auth/invalid-id-token') {
+    sendError(res, 401, 'unauthenticated', 'Invalid authentication token.', requestId);
+    return;
+  }
+
+  console.error(JSON.stringify({ ts: new Date().toISOString(), level: 'error', err, requestId }));
+  sendError(res, 500, 'internal', 'An unexpected error occurred.', requestId);
+}
+
+export function asyncHandler(
+  fn: (req: Request, res: Response, next: NextFunction) => Promise<unknown>,
+) {
   return (req: Request, res: Response, next: NextFunction) => {
     Promise.resolve(fn(req, res, next)).catch(next);
   };

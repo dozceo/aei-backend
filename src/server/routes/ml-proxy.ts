@@ -1,96 +1,81 @@
-import { Router, Request, Response } from 'express';
-import { FieldValue, Timestamp } from 'firebase-admin/firestore';
-import { auth, db } from '../../lib/firebase';
-import { verifyAuth } from '../middleware/auth';
-import { logger } from '../utils/logger';
+import { Router } from 'express';
+import { z } from 'zod';
+import { requireAuth } from '../middleware/auth';
+import { asyncHandler, AppError } from '../middleware/error-handler';
+import { logger } from '../../lib/logger';
 
 const router = Router();
-const CACHE_TTL_MS = 45 * 60 * 1000;
-export const FEATURE_SCHEMA_VERSION = 1;
 
-function hashFeatures(features: Record<string, unknown>): string {
-  const keys = Object.keys(features || {}).sort();
-  const s = keys.map((k) => features[k]).join('|');
-  let h = 0x811c9dc5;
-  for (let i = 0; i < s.length; i++) {
-    h ^= s.charCodeAt(i);
-    h = Math.imul(h, 0x01000193);
+const ML_SERVICE_URL = (process.env.ML_SERVICE_URL || '').replace(/\/$/, '');
+
+const predictSchema = z.object({
+  studentId: z.string().optional(),
+  bookingId: z.string().optional(),
+  features: z.array(z.number()).optional(),
+  featureVector: z.array(z.number()).optional(),
+}).passthrough();
+
+async function proxyToMl(path: string, init?: RequestInit) {
+  if (!ML_SERVICE_URL) {
+    throw new AppError('unavailable', 'ML_SERVICE_URL is not configured.', 503);
   }
-  return (h >>> 0).toString(16).padStart(8, '0');
-}
 
-async function callMlPredict(learnerId: string, features: Record<string, unknown>) {
-  const base = (process.env.ML_SERVICE_URL || 'https://ml-training-production-a139.up.railway.app').replace(/\/+$/, '');
-  const res = await fetch(`${base}/api/predict`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ learner_id: learnerId, features }),
-    signal: AbortSignal.timeout(15_000),
+  const url = `${ML_SERVICE_URL}${path.startsWith('/') ? path : `/${path}`}`;
+  const response = await fetch(url, {
+    ...init,
+    headers: {
+      'Content-Type': 'application/json',
+      ...(init?.headers || {}),
+    },
   });
-  if (!res.ok) {
-    const body = await res.text().catch(() => '');
-    throw new Error(`ML API ${res.status}: ${body.slice(0, 200)}`);
-  }
-  return res.json();
+
+  const contentType = response.headers.get('content-type') || '';
+  const body = contentType.includes('application/json')
+    ? await response.json()
+    : await response.text();
+
+  return { status: response.status, body };
 }
 
-router.use(verifyAuth);
-
-router.post('/predict', async (req: Request, res: Response) => {
-  try {
-    const { learnerId, features, featureSchemaVersion } = req.body || {};
-    if (!learnerId || !features) {
-      res.status(400).json({ error: 'learnerId and features required' });
-      return;
-    }
-    if (featureSchemaVersion != null && featureSchemaVersion !== FEATURE_SCHEMA_VERSION) {
-      res.status(412).json({ error: `Feature schema mismatch: client=${featureSchemaVersion} server=${FEATURE_SCHEMA_VERSION}` });
+router.get(
+  '/health',
+  asyncHandler(async (_req, res) => {
+    if (!ML_SERVICE_URL) {
+      res.json({ ok: false, configured: false, message: 'ML_SERVICE_URL not set' });
       return;
     }
 
-    const featureHash = hashFeatures(features);
-    const cacheRef = db.doc(`student_predictions/${learnerId}`);
-    const cached = await cacheRef.get();
-    if (cached.exists) {
-      const data = cached.data() as { featureHash?: string; expiresAt?: Timestamp };
-      if (data.featureHash === featureHash && data.expiresAt && data.expiresAt.toMillis() > Date.now()) {
-        res.json({ ...cached.data(), cached: true });
-        return;
-      }
+    try {
+      const { status, body } = await proxyToMl('/api/health', { method: 'GET' });
+      res.status(status).json(body);
+    } catch (err) {
+      logger.warn('ml-proxy health check failed', { err: String(err) });
+      res.status(503).json({ ok: false, error: 'ML service unreachable' });
+    }
+  }),
+);
+
+router.post(
+  '/predict',
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    const parsed = predictSchema.safeParse(req.body);
+    if (!parsed.success) {
+      throw new AppError('invalid-argument', 'Invalid predict payload.', 400);
     }
 
-    const prediction = (await callMlPredict(learnerId, features)) as Record<string, unknown>;
     const payload = {
-      learnerId,
-      featureHash,
-      featureSchemaVersion: FEATURE_SCHEMA_VERSION,
-      prediction,
-      source: (prediction.source as string) || 'ensemble',
-      expiresAt: Timestamp.fromMillis(Date.now() + CACHE_TTL_MS),
-      updatedAt: FieldValue.serverTimestamp(),
+      ...parsed.data,
+      studentId: parsed.data.studentId || parsed.data.bookingId || req.auth?.bookingId || req.auth?.linkedId,
     };
-    await cacheRef.set(payload, { merge: true });
-    res.json({ ...payload, cached: false });
-  } catch (error) {
-    logger.error('ML predict error', error);
-    res.status(502).json({ error: (error as Error).message });
-  }
-});
 
-router.post('/feedback', async (req: Request, res: Response) => {
-  try {
-    const base = (process.env.ML_SERVICE_URL || 'https://ml-training-production-a139.up.railway.app').replace(/\/+$/, '');
-    const mlRes = await fetch(`${base}/api/feedback`, {
+    const { status, body } = await proxyToMl('/api/predict', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(req.body),
-      signal: AbortSignal.timeout(10_000),
+      body: JSON.stringify(payload),
     });
-    const body = await mlRes.json().catch(() => ({}));
-    res.status(mlRes.status).json(body);
-  } catch (error) {
-    res.status(502).json({ error: (error as Error).message });
-  }
-});
+
+    res.status(status).json(body);
+  }),
+);
 
 export default router;

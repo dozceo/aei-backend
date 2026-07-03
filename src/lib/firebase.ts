@@ -1,43 +1,61 @@
-/**
- * Firebase Admin SDK Initialization
- * This module initializes the Firebase Admin SDK for backend use
- */
+import { initializeApp, getApps, cert, App } from 'firebase-admin/app';
+import { getAuth, Auth } from 'firebase-admin/auth';
+import { getFirestore, Firestore } from 'firebase-admin/firestore';
+import { logger } from './logger';
 
-import * as admin from 'firebase-admin';
-import { getFirestore } from 'firebase-admin/firestore';
+const FIRESTORE_DATABASE_ID = process.env.FIRESTORE_DATABASE_ID || 'zero2dev';
+const FIREBASE_PROJECT_ID = process.env.FIREBASE_PROJECT_ID || process.env.GCLOUD_PROJECT;
 
-function parseServiceAccountFromEnv(): admin.ServiceAccount | null {
+let app: App;
+let auth: Auth;
+let db: Firestore;
+
+function parseServiceAccount(): Record<string, unknown> | undefined {
   const raw = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
-  if (!raw) {
-    return null;
-  }
-
+  if (!raw) return undefined;
   try {
-    return JSON.parse(raw) as admin.ServiceAccount;
+    return JSON.parse(raw) as Record<string, unknown>;
   } catch {
-    throw new Error('FIREBASE_SERVICE_ACCOUNT_JSON is set but not valid JSON.');
+    logger.warn('FIREBASE_SERVICE_ACCOUNT_JSON is not valid JSON');
+    return undefined;
   }
 }
 
-if (!admin.apps.length) {
-  const serviceAccount = parseServiceAccountFromEnv();
-  const resolvedProjectId =
-    process.env.FIREBASE_PROJECT_ID ||
-    process.env.GOOGLE_CLOUD_PROJECT_ID ||
-    process.env.GOOGLE_CLOUD_PROJECT ||
-    'sankalp-learning';
+function initFirebase(): App {
+  if (getApps().length) {
+    return getApps()[0];
+  }
 
-  admin.initializeApp({
-    credential: serviceAccount ? admin.credential.cert(serviceAccount) : admin.credential.applicationDefault(),
-    projectId: resolvedProjectId,
-    databaseURL: process.env.FIREBASE_DATABASE_URL,
+  const serviceAccount = parseServiceAccount();
+  const options: Parameters<typeof initializeApp>[0] = serviceAccount
+    ? { credential: cert(serviceAccount as Parameters<typeof cert>[0]) }
+    : {};
+
+  if (FIREBASE_PROJECT_ID) {
+    options.projectId = FIREBASE_PROJECT_ID;
+  }
+
+  const initialized = initializeApp(options);
+  logger.info('Firebase Admin initialized', {
+    projectId: FIREBASE_PROJECT_ID || 'adc',
+    databaseId: FIRESTORE_DATABASE_ID,
   });
+  return initialized;
 }
 
-export const firebaseAdmin = admin;
+export function getFirebaseApp(): App {
+  if (!app) app = initFirebase();
+  return app;
+}
 
-const firestoreDatabaseId = process.env.FIRESTORE_DATABASE_ID?.trim() || 'zero2dev';
-export const db = getFirestore(admin.app(), firestoreDatabaseId);
-export const auth = admin.auth();
+export function getFirebaseAuth(): Auth {
+  if (!auth) auth = getAuth(getFirebaseApp());
+  return auth;
+}
 
-export default admin;
+export function getFirestoreDb(): Firestore {
+  if (!db) db = getFirestore(getFirebaseApp(), FIRESTORE_DATABASE_ID);
+  return db;
+}
+
+export { FIRESTORE_DATABASE_ID };

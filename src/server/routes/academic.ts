@@ -1,56 +1,91 @@
-import { Router, Request, Response } from 'express';
+import { Router } from 'express';
 import { FieldValue } from 'firebase-admin/firestore';
-import { db } from '../../lib/firebase';
-import { verifyAuth, requireRole } from '../middleware/auth';
+import { z } from 'zod';
+import { getFirestoreDb } from '../../lib/firebase';
+import { requireAuth } from '../middleware/auth';
+import { asyncHandler, AppError } from '../middleware/error-handler';
 
 const router = Router();
 
-router.use(verifyAuth);
-router.use(requireRole('ADMIN', 'admin', 'TEACHER', 'teacher', 'school-admin'));
-
-router.post('/attendance/submit', async (req: Request, res: Response) => {
-  const { registerId, presentIds = [], absentIds = [] } = req.body || {};
-  if (!registerId) {
-    res.status(400).json({ error: 'registerId required' });
-    return;
-  }
-  await db.doc(`attendance_days/${registerId}`).set(
-    {
-      presentIds,
-      absentIds,
-      status: 'submitted',
-      submittedAt: FieldValue.serverTimestamp(),
-      submittedBy: req.user?.uid,
-    },
-    { merge: true },
-  );
-  res.json({ ok: true, registerId });
+const attendanceSchema = z.object({
+  schoolId: z.string().min(1),
+  divisionId: z.string().min(1),
+  date: z.string().min(1),
+  records: z.array(
+    z.object({
+      bookingId: z.string().min(1),
+      status: z.enum(['present', 'absent', 'late', 'excused']),
+      note: z.string().optional(),
+    }),
+  ),
+  idempotencyKey: z.string().optional(),
 });
 
-router.post('/attendance/lock', async (req: Request, res: Response) => {
-  const { registerId } = req.body || {};
-  if (!registerId) {
-    res.status(400).json({ error: 'registerId required' });
-    return;
-  }
-  await db.doc(`attendance_days/${registerId}`).set(
-    { status: 'locked', lockedAt: FieldValue.serverTimestamp(), lockedBy: req.user?.uid },
-    { merge: true },
-  );
-  res.json({ ok: true, registerId, status: 'locked' });
+const publishExamSchema = z.object({
+  schoolId: z.string().min(1),
+  examId: z.string().min(1),
+  publish: z.boolean().default(true),
 });
 
-router.post('/exams/publish', async (req: Request, res: Response) => {
-  const { examId } = req.body || {};
-  if (!examId) {
-    res.status(400).json({ error: 'examId required' });
-    return;
-  }
-  await db.doc(`exams/${examId}`).set(
-    { status: 'published', publishedAt: FieldValue.serverTimestamp(), publishedBy: req.user?.uid },
-    { merge: true },
-  );
-  res.json({ ok: true, examId, status: 'published' });
-});
+router.post(
+  '/attendance/submit',
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    const parsed = attendanceSchema.safeParse(req.body);
+    if (!parsed.success) {
+      throw new AppError('invalid-argument', 'Invalid attendance payload.', 400);
+    }
+
+    const { schoolId, divisionId, date, records } = parsed.data;
+    const docId = `${schoolId}__${divisionId}__${date}`;
+    const db = getFirestoreDb();
+
+    await db.doc(`attendance_days/${docId}`).set(
+      {
+        schoolId,
+        divisionId,
+        date,
+        records,
+        submittedBy: req.auth!.uid,
+        submittedAt: FieldValue.serverTimestamp(),
+        updatedAt: new Date().toISOString(),
+      },
+      { merge: true },
+    );
+
+    res.json({ ok: true, docId, count: records.length });
+  }),
+);
+
+router.post(
+  '/exams/publish',
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    const parsed = publishExamSchema.safeParse(req.body);
+    if (!parsed.success) {
+      throw new AppError('invalid-argument', 'schoolId and examId are required.', 400);
+    }
+
+    const { schoolId, examId, publish } = parsed.data;
+    const ref = getFirestoreDb().doc(`exams/${schoolId}__${examId}`);
+
+    const snap = await ref.get();
+    if (!snap.exists) {
+      throw new AppError('not-found', 'Exam not found.', 404);
+    }
+
+    await ref.set(
+      {
+        published: publish,
+        publishedAt: publish ? FieldValue.serverTimestamp() : null,
+        publishedBy: publish ? req.auth!.uid : null,
+        updatedAt: new Date().toISOString(),
+      },
+      { merge: true },
+    );
+
+    res.json({ ok: true, examId, published: publish });
+  }),
+);
 
 export default router;

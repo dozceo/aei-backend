@@ -1,64 +1,36 @@
-import { Router, Request, Response } from 'express';
-import { verifyAuth, verifyAdmin } from '../middleware/auth';
-import { logger } from '../utils/logger';
+import { Router } from 'express';
+import { z } from 'zod';
+import { requireAuth } from '../middleware/auth';
+import { asyncHandler, AppError } from '../middleware/error-handler';
+import { callGemini } from './ai-shared';
 
 const router = Router();
 
-router.use(verifyAuth);
+const agentInferSchema = z.object({
+  mode: z.string().default('query_solve'),
+  prompt: z.string().min(1),
+  subject: z.string().optional(),
+  session: z.string().optional(),
+  topic: z.string().optional(),
+});
 
-/**
- * AI inference proxy — keys stay server-side (GEMINI_KEYS).
- * Full key-pool logic can be ported from 02dev/functions/gateway.js incrementally.
- */
-router.post('/infer', verifyAdmin, async (req: Request, res: Response) => {
-  const keys = (process.env.GEMINI_KEYS || '').split(/[\s,]+/).filter(Boolean);
-  if (keys.length === 0) {
-    res.status(503).json({ error: 'GEMINI_KEYS not configured on backend' });
-    return;
-  }
-
-  const { mode = 'query', prompt } = req.body || {};
-  if (!prompt || typeof prompt !== 'string') {
-    res.status(400).json({ error: 'prompt required' });
-    return;
-  }
-
-  try {
-    const key = keys[0];
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${key}`;
-    const geminiRes = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: prompt }] }],
-      }),
-      signal: AbortSignal.timeout(30_000),
-    });
-    const data = (await geminiRes.json()) as {
-      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-    };
-    if (!geminiRes.ok) {
-      res.status(502).json({ error: 'Gemini request failed', detail: data });
-      return;
+router.post(
+  '/agent-infer',
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    const parsed = agentInferSchema.safeParse(req.body);
+    if (!parsed.success) {
+      throw new AppError('invalid-argument', 'prompt is required.', 400);
     }
-    const text = data?.candidates?.[0]?.content?.parts?.[0]?.text ?? '';
-    res.json({ mode, text, source: 'express-ai-gateway' });
-  } catch (error) {
-    logger.error('AI infer error', error);
-    res.status(502).json({ error: (error as Error).message });
-  }
-});
 
-router.post('/student-infer', async (req: Request, res: Response) => {
-  const { prompt } = req.body || {};
-  if (!prompt) {
-    res.status(400).json({ error: 'prompt required' });
-    return;
-  }
-  res.status(501).json({
-    error: 'Student AI gateway stub — wire full rate-limited path from 02dev/functions/student-gateway.js',
-    hint: 'Use POST /api/ai/infer for admin testing',
-  });
-});
+    const { mode, prompt, subject, session, topic } = parsed.data;
+    const enriched = [subject, session, topic].filter(Boolean).length
+      ? `[subject=${subject || ''} session=${session || ''} topic=${topic || ''}]\n${prompt}`
+      : prompt;
+
+    const result = await callGemini(enriched, mode);
+    res.json(result);
+  }),
+);
 
 export default router;
