@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { DEFAULT_SCHOOL } from '../../lib/claims';
 import { getFirestoreDb } from '../../lib/firebase';
 import { requireAuth } from '../middleware/auth';
 import { asyncHandler, AppError } from '../middleware/error-handler';
@@ -9,7 +10,7 @@ router.get(
   '/',
   requireAuth,
   asyncHandler(async (req, res) => {
-    const schoolId = (req.query.schoolId as string) || req.auth!.schoolId;
+    const schoolId = (req.query.schoolId as string) || req.auth!.schoolId || DEFAULT_SCHOOL;
     const divisionId = req.query.divisionId as string | undefined;
     const limit = Math.min(Number(req.query.limit) || 50, 100);
     const cursor = req.query.cursor as string | undefined;
