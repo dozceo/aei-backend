@@ -1,26 +1,12 @@
-/**
- * Global Error Handler Middleware
- * src/server/middleware/error-handler.ts
- *
- * Catches and formats all errors from route handlers
- */
-import { Request, Response, NextFunction } from 'express';
-/**
- * Custom error class for API errors
- */
-export declare class ApiError extends Error {
-    statusCode: number;
-    code?: string;
-    details?: any;
-    constructor(statusCode: number, message: string, code?: string, details?: any);
+import type { NextFunction, Request, Response } from 'express';
+export type ErrorCode = 'unauthenticated' | 'permission-denied' | 'resource-exhausted' | 'invalid-argument' | 'not-found' | 'conflict' | 'already-exists' | 'failed-precondition' | 'unavailable' | 'internal';
+export declare class AppError extends Error {
+    code: ErrorCode;
+    status: number;
+    details?: unknown;
+    constructor(code: ErrorCode, message: string, status?: number, details?: unknown);
 }
-/**
- * Global error handler middleware
- * Formats errors and sends JSON responses
- */
-export declare function errorHandler(error: Error | ApiError, req: Request, res: Response, _next: NextFunction): void;
-/**
- * Async route wrapper to catch Promise rejections
- */
-export declare function asyncHandler(fn: Function): (req: Request, res: Response, next: NextFunction) => void;
+export declare function sendError(res: Response, status: number, code: ErrorCode, message: string, requestId?: string): void;
+export declare function errorHandler(err: unknown, req: Request, res: Response, _next: NextFunction): void;
+export declare function asyncHandler(fn: (req: Request, res: Response, next: NextFunction) => Promise<unknown>): (req: Request, res: Response, next: NextFunction) => void;
 //# sourceMappingURL=error-handler.d.ts.map

@@ -1,70 +1,62 @@
 "use strict";
-/**
- * Firebase Admin SDK Initialization
- * This module initializes the Firebase Admin SDK for backend use
- */
-var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
-    if (k2 === undefined) k2 = k;
-    var desc = Object.getOwnPropertyDescriptor(m, k);
-    if (!desc || ("get" in desc ? !m.__esModule : desc.writable || desc.configurable)) {
-      desc = { enumerable: true, get: function() { return m[k]; } };
-    }
-    Object.defineProperty(o, k2, desc);
-}) : (function(o, m, k, k2) {
-    if (k2 === undefined) k2 = k;
-    o[k2] = m[k];
-}));
-var __setModuleDefault = (this && this.__setModuleDefault) || (Object.create ? (function(o, v) {
-    Object.defineProperty(o, "default", { enumerable: true, value: v });
-}) : function(o, v) {
-    o["default"] = v;
-});
-var __importStar = (this && this.__importStar) || (function () {
-    var ownKeys = function(o) {
-        ownKeys = Object.getOwnPropertyNames || function (o) {
-            var ar = [];
-            for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) ar[ar.length] = k;
-            return ar;
-        };
-        return ownKeys(o);
-    };
-    return function (mod) {
-        if (mod && mod.__esModule) return mod;
-        var result = {};
-        if (mod != null) for (var k = ownKeys(mod), i = 0; i < k.length; i++) if (k[i] !== "default") __createBinding(result, mod, k[i]);
-        __setModuleDefault(result, mod);
-        return result;
-    };
-})();
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.auth = exports.db = exports.firebaseAdmin = void 0;
-const admin = __importStar(require("firebase-admin"));
-function parseServiceAccountFromEnv() {
+exports.FIRESTORE_DATABASE_ID = void 0;
+exports.getFirebaseApp = getFirebaseApp;
+exports.getFirebaseAuth = getFirebaseAuth;
+exports.getFirestoreDb = getFirestoreDb;
+const app_1 = require("firebase-admin/app");
+const auth_1 = require("firebase-admin/auth");
+const firestore_1 = require("firebase-admin/firestore");
+const logger_1 = require("./logger");
+const FIRESTORE_DATABASE_ID = process.env.FIRESTORE_DATABASE_ID || 'zero2dev';
+exports.FIRESTORE_DATABASE_ID = FIRESTORE_DATABASE_ID;
+const FIREBASE_PROJECT_ID = process.env.FIREBASE_PROJECT_ID || process.env.GCLOUD_PROJECT;
+let app;
+let auth;
+let db;
+function parseServiceAccount() {
     const raw = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
-    if (!raw) {
-        return null;
-    }
+    if (!raw)
+        return undefined;
     try {
         return JSON.parse(raw);
     }
     catch {
-        throw new Error('FIREBASE_SERVICE_ACCOUNT_JSON is set but not valid JSON.');
+        logger_1.logger.warn('FIREBASE_SERVICE_ACCOUNT_JSON is not valid JSON');
+        return undefined;
     }
 }
-if (!admin.apps.length) {
-    const serviceAccount = parseServiceAccountFromEnv();
-    const resolvedProjectId = process.env.FIREBASE_PROJECT_ID ||
-        process.env.GOOGLE_CLOUD_PROJECT_ID ||
-        process.env.GOOGLE_CLOUD_PROJECT ||
-        'sankalp-learning';
-    admin.initializeApp({
-        credential: serviceAccount ? admin.credential.cert(serviceAccount) : admin.credential.applicationDefault(),
-        projectId: resolvedProjectId,
-        databaseURL: process.env.FIREBASE_DATABASE_URL,
+function initFirebase() {
+    if ((0, app_1.getApps)().length) {
+        return (0, app_1.getApps)()[0];
+    }
+    const serviceAccount = parseServiceAccount();
+    const options = serviceAccount
+        ? { credential: (0, app_1.cert)(serviceAccount) }
+        : {};
+    if (FIREBASE_PROJECT_ID) {
+        options.projectId = FIREBASE_PROJECT_ID;
+    }
+    const initialized = (0, app_1.initializeApp)(options);
+    logger_1.logger.info('Firebase Admin initialized', {
+        projectId: FIREBASE_PROJECT_ID || 'adc',
+        databaseId: FIRESTORE_DATABASE_ID,
     });
+    return initialized;
 }
-exports.firebaseAdmin = admin;
-exports.db = admin.firestore();
-exports.auth = admin.auth();
-exports.default = admin;
+function getFirebaseApp() {
+    if (!app)
+        app = initFirebase();
+    return app;
+}
+function getFirebaseAuth() {
+    if (!auth)
+        auth = (0, auth_1.getAuth)(getFirebaseApp());
+    return auth;
+}
+function getFirestoreDb() {
+    if (!db)
+        db = (0, firestore_1.getFirestore)(getFirebaseApp(), FIRESTORE_DATABASE_ID);
+    return db;
+}
 //# sourceMappingURL=firebase.js.map
