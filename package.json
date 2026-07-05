@@ -1,6 +1,6 @@
 {
   "name": "sankalp-backend",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Sankalp - Backend API Service (Node.js + Express + Google Cloud)",
   "private": true,
   "main": "dist/server/index.js",
