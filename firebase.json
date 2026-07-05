@@ -2,21 +2,6 @@
   "firestore": {
     "rules": "firestore.rules"
   },
-  "hosting": {
-    "site": "aei-backend",
-    "public": "public",
-    "ignore": [
-      "firebase.json",
-      "**/.*",
-      "**/node_modules/**"
-    ],
-    "rewrites": [
-      {
-        "source": "**",
-        "destination": "/index.html"
-      }
-    ]
-  },
   "apphosting": {
     "backendId": "aei-backend",
     "rootDir": "./",
